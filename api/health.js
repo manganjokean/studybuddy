@@ -14,6 +14,8 @@ module.exports = function healthHandler(req, res) {
     model: MODEL,
     hasKey: KEY_PRESENT,
     service: 'studybuddy',
+    agents: ['coach', 'rival'],
+    faultInjection: process.env.ALLOW_TEST_FAULTS === '1',
     runtime: process.env.VERCEL ? 'vercel' : 'node',
   });
 };

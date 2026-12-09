@@ -12,8 +12,12 @@
 
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const tone = require(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tone.js'));
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIGURES = path.join(ROOT, 'report', 'figures');
@@ -142,6 +146,16 @@ function pickFixture(message) {
   return FIXTURES.quiz;
 }
 
+/** One canned reply per tone so each tone appears in the screenshots. */
+const MOCK_RIVAL_TEXT = {
+  positive:
+    "Hey, nice effort! Let's turn that into a personal best today - I'll keep the questions coming if you keep the effort up.",
+  neutral:
+    'Understood. Ask me for a quiz, flashcards or an explanation, or report a score, and I will reply in the tone the policy picks.',
+  mean:
+    'Bold move. Most people open with a quiz request - try keeping up for once and give me something to actually work with.',
+};
+
 /* -------------------------------- run --------------------------------- */
 
 const checks = [];
@@ -169,7 +183,7 @@ if (!REAL) {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true, model: 'gemini-3.8-flash', hasKey: true, service: 'studybuddy' }),
+      body: JSON.stringify({ ok: true, model: 'gemini-3.5-flash-lite', hasKey: true, service: 'studybuddy', agents: ['coach', 'rival'] }),
     })
   );
 
@@ -183,6 +197,83 @@ if (!REAL) {
         text: fixture.text,
         trace: fixture.trace,
         results: fixture.results,
+        model: 'mock',
+        stopReason: 'final_text',
+        latencyMs: 900,
+      }),
+    });
+  });
+
+  // The rival mock computes its tone with the REAL policy (tone.js), so the
+  // screenshots show exactly what the deployed system would decide.
+  await page.route('**/api/rival', async (route) => {
+    const body = JSON.parse(route.request().postData() || '{}');
+
+    if (body.artefact) {
+      const source = FIXTURES.quiz.results.generateQuiz;
+      const revised = {
+        topic: `${source.topic} (revised)`,
+        difficulty: source.difficulty,
+        questions: source.questions.map((q) => ({
+          ...q,
+          explanation: q.explanation || 'Added by the coach during the revision cycle.',
+        })),
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          artefact: { kind: 'quiz', data: revised },
+          critique:
+            'Not bad, but this quiz is missing explanations on two questions and one option list looked thin. Fix those before you call it done.',
+          findings: [
+            { id: 'no-explanation', severity: 'minor', where: 'q1', message: 'Question 1 has no explanation.' },
+            { id: 'option-count', severity: 'minor', where: 'q3', message: 'Question 3 options look thin.' },
+          ],
+          severity: 'minor',
+          tone: 'mean',
+          situation: 'review',
+          rule: 'severity-minor',
+          reasons: ['severity-minor'],
+          rounds: 2,
+          revisions: 1,
+          stopReason: 'max_revisions',
+          trace: [
+            { tool: 'critique', agent: 'rival', args: 'round 1: 2 finding(s) [minor]', ok: true, round: 1 },
+            { tool: 'revise', agent: 'coach', args: 'round 2: coach applied 2 fix(es)', ok: true, round: 2 },
+            { tool: 'critique', agent: 'rival', args: 'round 2: 0 finding(s) [clean]', ok: true, round: 2 },
+          ],
+          fallback: false,
+          latencyMs: 1400,
+          model: 'mock',
+        }),
+      });
+      return;
+    }
+
+    const signals = tone.extractSignals(body.message || '', { preference: body.preference });
+    const decision = tone.chooseTone(signals, Math.random);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        text: MOCK_RIVAL_TEXT[decision.tone],
+        tone: decision.tone,
+        situation: signals.situation,
+        rule: decision.rule,
+        reasons: decision.reasons,
+        signals: {
+          sentiment: signals.sentiment,
+          requestedTone: signals.requestedTone,
+          preference: signals.preference,
+          score: signals.score,
+          chars: signals.chars,
+        },
+        trace: [],
+        results: {},
+        stopReason: 'final_text',
+        fallback: false,
+        latencyMs: 750,
         model: 'mock',
       }),
     });
@@ -267,6 +358,81 @@ try {
   check('conversation has 3 assistant turns', (await page.locator('.msg--assistant').count()) === 3);
 
   await page.screenshot({ path: path.join(FIGURES, 'app-explain.png') });
+
+  /* ---- turn 4: rival chat with tone badges ---- */
+  await page.click('#modeRival');
+  check('rival mood selector appears', await page.isVisible('#toneOpt'));
+
+  for (const msg of [
+    'hello there',
+    'you are stupid and useless',
+    'thanks a lot, you are awesome',
+    'I scored 95% on the practice test',
+  ]) {
+    await page.fill('#chatInput', msg);
+    await page.press('#chatInput', 'Enter');
+    await page.waitForSelector('.msg--rival .tone-badge', { timeout: 15000 });
+    await page.waitForFunction(() => !document.getElementById('sendBtn').disabled, null, {
+      timeout: 15000,
+    });
+  }
+
+  const toneBadges = await page.locator('.msg--rival .tone-badge').count();
+  check('rival turns render tone badges', toneBadges === 4, `${toneBadges} badges`);
+  const toneText = (await page.locator('.msg--rival .tone-badge').allInnerTexts()).join(' ');
+  check(
+    'more than one tone was chosen',
+    /positive/.test(toneText) && /mean/.test(toneText),
+    toneText.replace(/\s+/g, ' ').slice(0, 60)
+  );
+  await page.screenshot({ path: path.join(FIGURES, 'app-rival.png') });
+
+  /* ---- turn 5: rival review -> coach revision cycle ---- */
+  await page.click('#modeCoach');
+  await page.fill('#chatInput', 'Quiz me on the causes of World War 1.');
+  await page.press('#chatInput', 'Enter');
+  // The first quiz card is already finished (hidden) - wait for the new one.
+  const freshQuiz = page.locator('.artefact .js-question').last();
+  await freshQuiz.waitFor({ state: 'visible', timeout: 15000 });
+
+  await page.locator('.artefact .js-review').last().click();
+  await page.waitForSelector('.handoff', { timeout: 5000 });
+  await page.waitForSelector('.artefact.is-revised', { timeout: 15000 });
+  check('handoff banner renders', await page.isVisible('.handoff'));
+  check('critique bubble renders', (await page.locator('.msg--rival .bubble').count()) >= 1);
+  check('original artefact marked superseded', (await page.locator('.artefact.is-superseded').count()) >= 1);
+  check('revised artefact rendered', (await page.locator('.artefact.is-revised').count()) === 1);
+  const revisionTrace = await page.locator('.trace li').allInnerTexts();
+  check(
+    'revision trace shows rival critique and coach revision',
+    revisionTrace.join(' ').includes('critique') && revisionTrace.join(' ').includes('revise'),
+    revisionTrace.join(' | ').replace(/\s+/g, ' ').slice(0, 80)
+  );
+  // Let the transient toast clear so it does not cover the figure.
+  await page
+    .waitForFunction(() => !document.getElementById('toast').classList.contains('is-visible'), null, {
+      timeout: 8000,
+    })
+    .catch(() => {});
+  await page.evaluate(() => {
+    const box = document.getElementById('messages');
+    box.scrollTop = box.scrollHeight;
+  });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(FIGURES, 'app-review.png') });
+
+  /* ---- metrics panel ---- */
+  await page.locator('.metrics-panel').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  const metricsText = await page.textContent('#metricsBody');
+  check('metrics panel shows tone distribution', /tone decision/.test(metricsText || ''), '');
+  check(
+    'metrics panel has the situation matrix',
+    (await page.locator('.metrics-table tbody tr').count()) >= 2,
+    `${await page.locator('.metrics-table tbody tr').count()} rows`
+  );
+  await page.screenshot({ path: path.join(FIGURES, 'app-metrics.png') });
+  await page.locator('.chat-shell').scrollIntoViewIfNeeded();
 
   // Full-page capture for the README / overview.
   await page.screenshot({ path: path.join(FIGURES, 'app-full.png'), fullPage: false });

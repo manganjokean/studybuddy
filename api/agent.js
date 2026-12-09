@@ -32,6 +32,10 @@ module.exports = async function agentHandler(req, res) {
   const body = safeBody(req);
   const { message, history } = body || {};
 
+  // Test-only failure injection (scripts/test.mjs); ignored unless the
+  // server was started with ALLOW_TEST_FAULTS=1.
+  const fault = typeof body?.__fault === 'string' ? body.__fault.slice(0, 20) : undefined;
+
   if (typeof message !== 'string' || !message.trim()) {
     return res.status(400).json({ error: 'Please provide a message.' });
   }
@@ -46,7 +50,7 @@ module.exports = async function agentHandler(req, res) {
   }
 
   try {
-    const result = await runAgent(message.trim(), Array.isArray(history) ? history : []);
+    const result = await runAgent(message.trim(), Array.isArray(history) ? history : [], { fault });
     return res.status(200).json(result);
   } catch (err) {
     // Technical detail stays in the server log / function logs only.

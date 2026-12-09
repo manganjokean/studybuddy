@@ -1,0 +1,250 @@
+{
+  "runId": "2026-12-09T23-23-42-368Z",
+  "startedAt": "2026-12-09T23-23-42-368Z",
+  "node": "v26.8.1",
+  "model": "gemini-3.5-flash-lite",
+  "total": 34,
+  "passed": 34,
+  "failed": 0,
+  "serverStopped": true,
+  "cases": [
+    {
+      "group": "policy",
+      "name": "deterministic rule table",
+      "ok": true,
+      "detail": "9 rule rows verified",
+      "ms": 3
+    },
+    {
+      "group": "policy",
+      "name": "weighted branches are reproducible with an injected RNG",
+      "ok": true,
+      "detail": "greeting distribution: rng 0 -> positive, rng 0.99 -> mean",
+      "ms": 0
+    },
+    {
+      "group": "policy",
+      "name": "every decision records a reason",
+      "ok": true,
+      "detail": "rule=weighted-quiz",
+      "ms": 0
+    },
+    {
+      "group": "critique",
+      "name": "broken quiz is flagged major with specific findings",
+      "ok": true,
+      "detail": "4 findings",
+      "ms": 1
+    },
+    {
+      "group": "critique",
+      "name": "well-formed deck passes the checklist",
+      "ok": true,
+      "detail": "clean",
+      "ms": 0
+    },
+    {
+      "group": "critique",
+      "name": "explanation needs at least three ## sections",
+      "ok": true,
+      "detail": "few-sections flagged",
+      "ms": 0
+    },
+    {
+      "group": "critique",
+      "name": "malformed artefact is rejected",
+      "ok": true,
+      "detail": "rejected as expected",
+      "ms": 1
+    },
+    {
+      "group": "agent",
+      "name": "loop terminates at MAX_STEPS with a stopReason",
+      "ok": true,
+      "detail": "5 model turns, 4 tool calls, stopped",
+      "ms": 1
+    },
+    {
+      "group": "agent",
+      "name": "tool failure is recovered inside the loop",
+      "ok": true,
+      "detail": "4 failed tool calls absorbed, user still got a reply",
+      "ms": 1
+    },
+    {
+      "group": "agent",
+      "name": "API failure surfaces a friendly 502 and never leaks the key",
+      "ok": true,
+      "detail": "The AI service is unreachable (simulated outage). Please try",
+      "ms": 0
+    },
+    {
+      "group": "rival",
+      "name": "rival loop stops and merges the nested coach handoff",
+      "ok": true,
+      "detail": "4 rival turns -> 3 nested coach runs, all stopped",
+      "ms": 3
+    },
+    {
+      "group": "rival",
+      "name": "model outage re-tones to positive via the recovery rule",
+      "ok": true,
+      "detail": "tone=positive via recovery-rule, template used",
+      "ms": 23
+    },
+    {
+      "group": "rival",
+      "name": "mood preference overrides the situation rule",
+      "ok": true,
+      "detail": "sassy -> mean via user-preference",
+      "ms": 1
+    },
+    {
+      "group": "review",
+      "name": "clean artefact stops immediately (stopReason=pass)",
+      "ok": true,
+      "detail": "1 critique round, 0 revisions",
+      "ms": 1
+    },
+    {
+      "group": "review",
+      "name": "loop stops at MAX_REVISIONS when the coach cannot fix it",
+      "ok": true,
+      "detail": "3 critiques / 2 revisions, then stopped",
+      "ms": 2
+    },
+    {
+      "group": "review",
+      "name": "failed revision is recovered (stopReason=revision_failed)",
+      "ok": true,
+      "detail": "critique still delivered after revision failure",
+      "ms": 1
+    },
+    {
+      "group": "review",
+      "name": "invalid artefact is rejected with a 400",
+      "ok": true,
+      "detail": "The quiz has no questions.",
+      "ms": 0
+    },
+    {
+      "group": "metrics",
+      "name": "events are recorded and the snapshot aggregates them",
+      "ok": true,
+      "detail": "5 events, 3 review cycle(s)",
+      "ms": 1
+    },
+    {
+      "group": "http",
+      "name": "GET /api/health reports both agents",
+      "ok": true,
+      "detail": "gemini-3.5-flash-lite, key=set, faults=true",
+      "ms": 8
+    },
+    {
+      "group": "http",
+      "name": "empty coach message returns 400",
+      "ok": true,
+      "detail": "Please provide a message.",
+      "ms": 103
+    },
+    {
+      "group": "http",
+      "name": "oversized coach message returns 413",
+      "ok": true,
+      "detail": "8001 chars rejected",
+      "ms": 4
+    },
+    {
+      "group": "http",
+      "name": "GET on a POST route returns 405",
+      "ok": true,
+      "detail": "405",
+      "ms": 17
+    },
+    {
+      "group": "http",
+      "name": "malformed JSON returns 400, not 500",
+      "ok": true,
+      "detail": "400",
+      "ms": 17
+    },
+    {
+      "group": "http",
+      "name": "unknown /api route returns JSON 404",
+      "ok": true,
+      "detail": "404",
+      "ms": 15
+    },
+    {
+      "group": "http",
+      "name": "empty rival message returns 400",
+      "ok": true,
+      "detail": "Please provide a message.",
+      "ms": 16
+    },
+    {
+      "group": "http",
+      "name": "invalid artefact for review returns 400",
+      "ok": true,
+      "detail": "The quiz has no questions.",
+      "ms": 5
+    },
+    {
+      "group": "fault",
+      "name": "coach API failure -> friendly 502, no key material",
+      "ok": true,
+      "detail": "The AI service is unreachable (simulated outage). Please try",
+      "ms": 12
+    },
+    {
+      "group": "fault",
+      "name": "rival API failure -> 200 with recovery template in tone",
+      "ok": true,
+      "detail": "tone=positive, template returned",
+      "ms": 19
+    },
+    {
+      "group": "fault",
+      "name": "coach loop terminates at the step limit",
+      "ok": true,
+      "detail": "4 steps then stopped",
+      "ms": 11
+    },
+    {
+      "group": "fault",
+      "name": "rival loop terminates at the step limit",
+      "ok": true,
+      "detail": "3 handoffs -> 12 nested coach steps (budget 12), all stopped",
+      "ms": 60
+    },
+    {
+      "group": "metrics",
+      "name": "GET /api/metrics returns an aggregated, sanitised snapshot",
+      "ok": true,
+      "detail": "2 events, tones P1/N0/M1",
+      "ms": 2
+    },
+    {
+      "group": "live",
+      "name": "coach generates a valid quiz from a real model run",
+      "ok": true,
+      "detail": "3 questions, stopReason=final_text, 2561ms",
+      "ms": 2577
+    },
+    {
+      "group": "live",
+      "name": "rival replies in tone with policy metadata",
+      "ok": true,
+      "detail": "tone=positive, situation=greeting, rule=weighted-greeting, 806ms",
+      "ms": 816
+    },
+    {
+      "group": "live",
+      "name": "mood selector forces the rival tone (user-preference rule)",
+      "ok": true,
+      "detail": "sassy preference -> mean tone",
+      "ms": 920
+    }
+  ]
+}

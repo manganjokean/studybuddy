@@ -17,7 +17,11 @@
  */
 
 const API_KEY = process.env.GEMINI_API_KEY;
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+// Default model chosen after latency benchmarking (scripts/bench.mjs):
+// gemini-3.8-flash measured 20-72 s per call (over Vercel's 30 s cap),
+// gemini-3.5-flash-lite answers in ~1.5 s with identical tool/JSON-schema
+// support. Override with GEMINI_MODEL if needed.
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MAX_STEPS = 4;
 
@@ -413,7 +417,31 @@ function toContents(history) {
     }));
 }
 
-async function runAgent(message, history = []) {
+/**
+ * @param {string} message
+ * @param {Array}  history
+ * @param {object} opts
+ *   - fault: 'gemini' | 'tool' | 'loop' - test-only failure injection,
+ *     honoured ONLY when process.env.ALLOW_TEST_FAULTS === '1'
+ *     (see the test suite: it exercises API failures, tool failures and
+ *     loop termination without hammering the real API).
+ *   - callGemini: dependency override used by unit tests.
+ */
+async function runAgent(message, history = [], opts = {}) {
+  const fault = opts.fault || null;
+  const call = opts.callGemini || callGemini;
+  const faultAllowed = process.env.ALLOW_TEST_FAULTS === '1';
+  const activeFault = faultAllowed ? fault : null;
+
+  if (activeFault === 'gemini') {
+    const err = new Error(
+      'The AI service is unreachable (simulated outage). Please try again in a few seconds.'
+    );
+    err.status = 502;
+    throw err;
+  }
+
+  const startedAt = Date.now();
   const contents = [
     ...toContents(history),
     { role: 'user', parts: [{ text: String(message).slice(0, 8000) }] },
@@ -422,14 +450,20 @@ async function runAgent(message, history = []) {
   const trace = [];
   const results = {};
   let finalText = '';
+  let stopReason = 'max_steps'; // overwritten when the model answers with plain text
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const parts = await callGemini({
-      contents,
-      tools: TOOLS,
-      systemInstruction: SYSTEM_PROMPT,
-      generationConfig: { temperature: 0.7 },
-    });
+    // 'loop' simulates a model that NEVER stops asking for tools; the
+    // guard below must terminate the run at MAX_STEPS.
+    const parts =
+      activeFault === 'loop'
+        ? [{ functionCall: { name: 'generateQuiz', args: { source: 'loop simulation', topic: 'Loop test' } } }]
+        : await call({
+            contents,
+            tools: TOOLS,
+            systemInstruction: SYSTEM_PROMPT,
+            generationConfig: { temperature: 0.7 },
+          });
 
     const functionCalls = parts.filter((p) => p.functionCall);
     const spokenText = parts
@@ -440,6 +474,7 @@ async function runAgent(message, history = []) {
     // Model produced plain text only -> the run is complete.
     if (functionCalls.length === 0) {
       finalText = spokenText;
+      stopReason = 'final_text';
       break;
     }
 
@@ -447,17 +482,22 @@ async function runAgent(message, history = []) {
     contents.push({ role: 'model', parts });
 
     const responseParts = [];
-    for (const call of functionCalls) {
-      const name = call.functionCall?.name;
-      const args = call.functionCall?.args || {};
+    for (const callReq of functionCalls) {
+      const name = callReq.functionCall?.name;
+      const args = callReq.functionCall?.args || {};
       const entry = { tool: name, args: summariseArgs(name, args), ok: true };
       trace.push(entry);
 
       try {
+        if (activeFault === 'tool') {
+          const injected = new Error('Injected tool failure (test fault).');
+          injected.status = 500;
+          throw injected;
+        }
         const impl = TOOL_IMPLS[name];
         if (!impl) throw new Error(`Unknown tool: ${name}`);
-        const output = await impl(args);
-        results[name] = output;
+        const output = activeFault === 'loop' ? { simulated: true } : await impl(args);
+        if (activeFault !== 'loop') results[name] = output;
         responseParts.push({
           functionResponse: { name, response: { ok: true, result: output } },
         });
@@ -475,11 +515,14 @@ async function runAgent(message, history = []) {
     // Final round: ask the model to wrap up for the user.
     if (step === MAX_STEPS - 1) {
       try {
-        const closing = await callGemini({
-          contents,
-          systemInstruction: SYSTEM_PROMPT,
-          generationConfig: { temperature: 0.7 },
-        });
+        const closing =
+          activeFault === 'loop'
+            ? []
+            : await call({
+                contents,
+                systemInstruction: SYSTEM_PROMPT,
+                generationConfig: { temperature: 0.7 },
+              });
         finalText = closing
           .map((p) => p.text || '')
           .join('')
@@ -492,7 +535,14 @@ async function runAgent(message, history = []) {
 
   if (!finalText) finalText = fallbackMessage(results, trace);
 
-  return { text: finalText, trace, results, model: MODEL };
+  return {
+    text: finalText,
+    trace,
+    results,
+    model: MODEL,
+    stopReason,
+    latencyMs: Date.now() - startedAt,
+  };
 }
 
 /** Human-readable argument summary shown in the UI plan trace. */
@@ -520,4 +570,15 @@ function fallbackMessage(results, trace) {
   return 'I could not complete that request - please try again.';
 }
 
-module.exports = { runAgent, MODEL, KEY_PRESENT };
+module.exports = {
+  runAgent,
+  MODEL,
+  KEY_PRESENT,
+  MAX_STEPS,
+  TOOL_IMPLS,
+  callGemini,
+  callGeminiJSON,
+  summariseArgs,
+  QUIZ_SCHEMA,
+  FLASHCARD_SCHEMA,
+};

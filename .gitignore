@@ -9,6 +9,12 @@ node_modules/
 # Logs
 *.log
 npm-debug.log*
+logs/
+# ...except the retained, sanitised test logs (submission evidence)
+!test/results/*.log
+
+# Test artefacts are COMMITTED (retained evidence), except raw metrics
+# already covered by logs/ above
 
 # OS / editor
 .DS_Store
@@ -18,6 +24,13 @@ Thumbs.db
 
 # Build output
 dist/
+
+# LaTeX build artefacts (main.pdf IS committed)
+report/*.aux
+report/*.out
+report/*.toc
+report/*.fls
+report/*.fdb_latexmk
 
 # Vercel CLI project link (local only)
 .vercel/

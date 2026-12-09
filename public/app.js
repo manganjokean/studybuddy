@@ -14,6 +14,7 @@ const CONFIG = {
 };
 
 const STORAGE_KEY = 'studybuddy.scores';
+const RIVAL_STORAGE_KEY = 'studybuddy.rivalMetrics';
 const MAX_INPUT = 8000;
 
 /* ------------------------------ utilities ---------------------------- */
@@ -56,6 +57,8 @@ function scrollToBottom(smooth = true) {
 const state = {
   busy: false,
   history: [], // conversation context sent with every request
+  mode: 'coach', // 'coach' | 'rival'
+  preference: 'auto', // rival mood: auto | nice | neutral | sassy
 };
 
 /* ---------------------------- health check --------------------------- */
@@ -94,12 +97,14 @@ function addUserMessage(text) {
 /**
  * Append a pending assistant turn. Returns handles so the caller can
  * replace the typing indicator with the plan trace, the reply and any
- * generated artefacts.
+ * generated artefacts. `agent` switches the avatar between 🎓 coach and
+ * 😈 rival.
  */
-function addAssistantTurn() {
+function addAssistantTurn(agent = 'coach') {
+  const rival = agent === 'rival';
   const node = el(`
-    <div class="msg msg--assistant">
-      <div class="avatar">🎓</div>
+    <div class="msg msg--assistant${rival ? ' msg--rival' : ''}" data-agent="${rival ? 'rival' : 'coach'}">
+      <div class="avatar">${rival ? '😈' : '🎓'}</div>
       <div class="msg-body">
         <div class="bubble typing"><i></i><i></i><i></i></div>
       </div>
@@ -121,10 +126,16 @@ function addAssistantTurn() {
       scrollToBottom();
     },
     /** Insert the plan trace above the reply; resolves when reveal finishes. */
-    addTrace(trace) {
-      const built = buildTrace(trace);
+    addTrace(trace, title = 'Agent plan') {
+      const built = buildTrace(trace, title);
       body.insertBefore(built.node, body.firstChild);
       return built.done;
+    },
+    /** Meta row under the reply: tone badge, situation, rule, latency. */
+    setMeta(html) {
+      const meta = el(`<div class="msg-meta">${html}</div>`);
+      body.appendChild(meta);
+      scrollToBottom();
     },
     addArtefact(child) {
       body.appendChild(child);
@@ -146,14 +157,22 @@ const TOOL_META = {
   generateQuiz: { icon: '📝', label: 'generateQuiz' },
   generateFlashcards: { icon: '🃏', label: 'generateFlashcards' },
   explainConcept: { icon: '💡', label: 'explainConcept' },
+  askCoach: { icon: '🤝', label: 'askCoach' },
+  critique: { icon: '🕵️', label: 'critique (checklist)' },
+  revise: { icon: '🔁', label: 'revise (coach)' },
 };
 
-function buildTrace(trace) {
+const AGENT_META = {
+  coach: { icon: '🎓', label: 'coach' },
+  rival: { icon: '😈', label: 'rival' },
+};
+
+function buildTrace(trace, title = 'Agent plan') {
   const node = el(`
     <div class="trace">
       <div class="trace-head">
         <span class="pulse-dot" aria-hidden="true"></span>
-        <h4>Agent plan</h4>
+        <h4>${esc(title)}</h4>
         <span class="trace-step"></span>
       </div>
       <ol class="trace-list"></ol>
@@ -173,11 +192,17 @@ function buildTrace(trace) {
   const done = (async () => {
     for (const [i, item] of trace.entries()) {
       const meta = TOOL_META[item.tool] || { icon: '⚙️', label: item.tool };
+      const agent = item.agent ? AGENT_META[item.agent] : null;
+      const agentChip = agent
+        ? `<span class="trace-agent trace-agent--${esc(item.agent)}" title="${esc(
+            item.agent
+          )} agent">${agent.icon}</span>`
+        : '';
       const li = el(`
         <li class="${item.ok ? 'ok' : 'err'}">
           <span class="trace-icon">${meta.icon}</span>
           <span>
-            <span class="trace-tool">${esc(meta.label)}</span>
+            ${agentChip}<span class="trace-tool">${esc(meta.label)}</span>
             <span class="trace-args"> — ${esc(
               item.ok ? item.args || 'running…' : item.error || 'failed'
             )}</span>
@@ -204,6 +229,8 @@ function buildQuizCard(quiz) {
     <div class="artefact">
       <div class="artefact-head">
         <h3>📝 Quiz</h3><span class="tag">quiz</span>
+        <span class="spacer"></span>
+        <button class="btn btn--tiny js-review" type="button" title="Send this artefact to the rival agent for critique and revision">⚔️ Rival review</button>
       </div>
       <div class="quiz-meta">
         <span class="pill js-title"></span>
@@ -335,6 +362,12 @@ function buildQuizCard(quiz) {
   });
   q.retry.addEventListener('click', restart);
 
+  node
+    .querySelector('.js-review')
+    .addEventListener('click', () =>
+      requestReview('quiz', { topic: quiz.topic, difficulty: quiz.difficulty, questions }, node)
+    );
+
   renderQuestion();
   return node;
 }
@@ -347,6 +380,7 @@ function buildCardsDeck(deck) {
       <div class="artefact-head">
         <h3>🃏 Flashcards</h3><span class="tag">deck</span>
         <span class="spacer"></span>
+        <button class="btn btn--tiny js-review" type="button" title="Send this deck to the rival agent for critique and revision">⚔️ Rival review</button>
         <button class="btn btn--tiny js-shuffle" type="button">🔀 Shuffle</button>
       </div>
       <div class="js-deck cards-grid"></div>
@@ -385,6 +419,12 @@ function buildCardsDeck(deck) {
     paint(cards);
   });
 
+  node
+    .querySelector('.js-review')
+    .addEventListener('click', () =>
+      requestReview('flashcards', { topic: deck.topic, cards: deck.cards }, node)
+    );
+
   return node;
 }
 
@@ -393,9 +433,14 @@ function buildCardsDeck(deck) {
 /** Converts the model's `## heading` / `- bullet` markdown-lite into HTML. */
 function buildExplanation(payload) {
   const text = typeof payload === 'string' ? payload : payload?.explanation || '';
+  const source = typeof payload === 'string' ? { explanation: payload } : payload || {};
   const node = el(`
     <div class="artefact">
-      <div class="artefact-head"><h3>💡 Explanation</h3><span class="tag">notes</span></div>
+      <div class="artefact-head">
+        <h3>💡 Explanation</h3><span class="tag">notes</span>
+        <span class="spacer"></span>
+        <button class="btn btn--tiny js-review" type="button" title="Send this explanation to the rival agent for critique and revision">⚔️ Rival review</button>
+      </div>
       <div class="prose js-prose"></div>
     </div>`);
 
@@ -434,6 +479,11 @@ function buildExplanation(payload) {
   if (inList) html += '</ul>';
 
   node.querySelector('.js-prose').innerHTML = html || '<p class="hint">No explanation returned.</p>';
+
+  node.querySelector('.js-review').addEventListener('click', () =>
+    requestReview('explain', source, node)
+  );
+
   return node;
 }
 
@@ -508,6 +558,59 @@ async function postAgent(message, history) {
   return data;
 }
 
+async function postRival(payload) {
+  let res;
+  try {
+    res = await fetch('/api/rival', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch (_) {
+    throw new Error('Could not reach the server. Is it still running?');
+  }
+
+  let data;
+  try {
+    data = await res.json();
+  } catch (_) {
+    throw new Error('The server returned an unreadable response.');
+  }
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+  return data;
+}
+
+/** Meta row: tone badge + situation + policy rule + latency. */
+function buildToneMeta(data) {
+  const TONE = {
+    positive: { emoji: '😊', label: 'positive' },
+    neutral: { emoji: '😐', label: 'neutral' },
+    mean: { emoji: '😈', label: 'mean' },
+  };
+  const t = TONE[data.tone] || TONE.neutral;
+  const bits = [
+    `<span class="tone-badge tone--${esc(data.tone)}">${t.emoji} ${t.label}</span>`,
+    `<span class="meta-chip" title="situation detected by the policy">${esc(data.situation)}</span>`,
+  ];
+  if (data.rule) {
+    bits.push(
+      `<span class="meta-chip meta-chip--rule" title="policy rule that chose this tone">${esc(
+        data.rule
+      )}</span>`
+    );
+  }
+  if (data.stopReason) {
+    bits.push(`<span class="meta-chip meta-chip--stop" title="stopping rule">${esc(data.stopReason)}</span>`);
+  }
+  if (data.fallback) {
+    bits.push(`<span class="meta-chip meta-chip--warn" title="model unavailable, template used">recovered</span>`);
+  }
+  if (typeof data.latencyMs === 'number') {
+    bits.push(`<span class="meta-chip meta-chip--time">${(data.latencyMs / 1000).toFixed(1)}s</span>`);
+  }
+  return bits.join('');
+}
+
 async function sendMessage(raw) {
   const text = String(raw || '').trim();
   if (!text || state.busy) return;
@@ -519,7 +622,8 @@ async function sendMessage(raw) {
 
   hideWelcome();
   addUserMessage(text);
-  const turn = addAssistantTurn();
+  const rival = state.mode === 'rival';
+  const turn = addAssistantTurn(rival ? 'rival' : 'coach');
   scrollToBottom();
 
   const input = $('chatInput');
@@ -530,12 +634,29 @@ async function sendMessage(raw) {
   setBusy(true);
 
   try {
-    const data = await postAgent(message, state.history);
+    const data = rival
+      ? await postRival({ message, history: state.history, preference: state.preference })
+      : await postAgent(message, state.history);
 
     const trace = Array.isArray(data.trace) ? data.trace : [];
-    if (trace.length) await turn.addTrace(trace);
+    if (trace.length) await turn.addTrace(trace, rival ? 'Rival plan' : 'Agent plan');
 
     turn.setReply(data.text || 'Done.');
+
+    if (rival) {
+      turn.setMeta(buildToneMeta(data));
+      storeMetric({
+        ts: new Date().toISOString(),
+        type: 'rival',
+        tone: data.tone,
+        situation: data.situation,
+        rule: data.rule,
+        preference: data.signals?.preference || state.preference,
+        stopReason: data.stopReason,
+        fallback: !!data.fallback,
+        latencyMs: data.latencyMs,
+      });
+    }
 
     renderArtefacts(turn, data.results || {});
 
@@ -566,6 +687,219 @@ function renderArtefacts(turn, results) {
   });
 }
 
+/* ----------------------- rival review cycle ------------------------- */
+
+function buildArtefact(kind, data) {
+  if (kind === 'quiz') return buildQuizCard(data);
+  if (kind === 'flashcards') return buildCardsDeck(data);
+  return buildExplanation(data);
+}
+
+/**
+ * Hand an artefact to the rival agent: the rival critiques it with a
+ * rule-based checklist, the coach revises it, and the loop repeats until
+ * the artefact is clean or the revision limit is reached. The original
+ * card stays visible (marked superseded) so the revision is auditable.
+ */
+async function requestReview(kind, data, node) {
+  if (state.busy) return;
+  setBusy(true);
+  hideWelcome();
+
+  const divider = el(`
+    <div class="handoff">
+      <span class="handoff-agent">🎓 coach</span>
+      <span class="handoff-arrow">→</span>
+      <span class="handoff-agent handoff-agent--rival">😈 rival</span>
+      <span class="handoff-label">critique → revise → re-check</span>
+    </div>`);
+  $('messages').appendChild(divider);
+  addUserMessage(`⚔️ RivalBuddy, review this ${kind}.`);
+
+  const turn = addAssistantTurn('rival');
+  scrollToBottom();
+
+  try {
+    const res = await postRival({ artefact: { kind, data }, preference: state.preference });
+
+    const trace = Array.isArray(res.trace) ? res.trace : [];
+    if (trace.length) await turn.addTrace(trace, 'Revision cycle');
+
+    turn.setReply(res.critique || 'Nothing to report.');
+    turn.setMeta(buildToneMeta(res));
+
+    storeMetric({
+      ts: new Date().toISOString(),
+      type: 'review',
+      tone: res.tone,
+      situation: 'review',
+      rule: res.rule,
+      preference: state.preference,
+      stopReason: res.stopReason,
+      rounds: res.rounds,
+      revised: res.revisions,
+      findings: Array.isArray(res.findings) ? res.findings.length : 0,
+      severity: res.severity,
+      latencyMs: res.latencyMs,
+    });
+
+    if (res.revisions > 0 && res.artefact) {
+      node.classList.add('is-superseded');
+      node
+        .querySelector('.artefact-head')
+        .appendChild(el('<span class="tag tag--revised">superseded</span>'));
+      const rebuilt = buildArtefact(kind, res.artefact.data);
+      rebuilt.classList.add('is-revised');
+      turn.addArtefact(rebuilt);
+      toast(`Revision cycle finished: ${res.revisions} revision(s), ${res.stopReason}.`);
+    }
+  } catch (err) {
+    turn.setReply(`⚠️ ${err.message}`, true);
+    toast(err.message);
+  } finally {
+    setBusy(false);
+    scrollToBottom();
+  }
+}
+
+/* --------------------------- tone metrics --------------------------- */
+
+function loadMetrics() {
+  try {
+    return JSON.parse(localStorage.getItem(RIVAL_STORAGE_KEY)) || [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function storeMetric(evt) {
+  const list = loadMetrics();
+  list.push(evt);
+  localStorage.setItem(RIVAL_STORAGE_KEY, JSON.stringify(list.slice(-400)));
+  renderMetrics();
+}
+
+function countBy(list, key) {
+  return list.reduce((acc, item) => {
+    const k = item[key];
+    if (k == null) return acc;
+    acc[k] = (acc[k] || 0) + 1;
+    return acc;
+  }, {});
+}
+
+function renderMetrics() {
+  const list = loadMetrics();
+  const body = $('metricsBody');
+
+  if (!list.length) {
+    body.innerHTML =
+      '<p class="hint">No rival turns yet — pick <strong>😈 Rival</strong> in the composer and say hi.</p>';
+    return;
+  }
+
+  const tones = countBy(list, 'tone');
+  const total = (tones.positive || 0) + (tones.neutral || 0) + (tones.mean || 0);
+  const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
+
+  const bars = ['positive', 'neutral', 'mean']
+    .map((tone) => {
+      const n = tones[tone] || 0;
+      const emoji = tone === 'positive' ? '😊' : tone === 'neutral' ? '😐' : '😈';
+      return `
+        <div class="metric-bar">
+          <span class="metric-bar__label">${emoji} ${tone}</span>
+          <div class="metric-bar__track">
+            <div class="metric-bar__fill tone--${tone}" style="width:${pct(n)}%"></div>
+          </div>
+          <span class="metric-bar__val">${n} (${pct(n)}%)</span>
+        </div>`;
+    })
+    .join('');
+
+  // situation x tone matrix
+  const matrix = {};
+  for (const e of list) {
+    const s = e.situation || 'unknown';
+    matrix[s] = matrix[s] || { positive: 0, neutral: 0, mean: 0, total: 0 };
+    if (matrix[s][e.tone] !== undefined) matrix[s][e.tone] += 1;
+    matrix[s].total += 1;
+  }
+  const rows = Object.entries(matrix)
+    .sort((a, b) => b[1].total - a[1].total)
+    .map(
+      ([situation, c]) => `
+      <tr>
+        <td>${esc(situation)}</td>
+        <td class="num tone--positive">${c.positive}</td>
+        <td class="num tone--neutral">${c.neutral}</td>
+        <td class="num tone--mean">${c.mean}</td>
+        <td class="num">${c.total}</td>
+      </tr>`
+    )
+    .join('');
+
+  // rules that actually fired
+  const rules = countBy(list, 'rule');
+  const ruleChips = Object.entries(rules)
+    .sort((a, b) => b[1] - a[1])
+    .map(([rule, n]) => `<span class="meta-chip meta-chip--rule">${esc(rule)} · ${n}</span>`)
+    .join('');
+
+  // revision loop + recovery stats
+  const reviews = list.filter((e) => e.type === 'review');
+  const stopReasons = countBy(reviews, 'stopReason');
+  const revisions = reviews.reduce((a, e) => a + (e.revised || 0), 0);
+  const rounds = reviews.reduce((a, e) => a + (e.rounds || 0), 0);
+  const fallbacks = list.filter((e) => e.fallback).length;
+  const stopChips = Object.entries(stopReasons)
+    .map(([k, n]) => `<span class="meta-chip">${esc(k)} · ${n}</span>`)
+    .join('');
+
+  body.innerHTML = `
+    <div class="metric-bars">${bars}</div>
+    <div class="metric-footer">
+      <span class="meta-chip">${total} tone decision(s)</span>
+      <span class="meta-chip">${list.length} event(s) stored in this browser</span>
+    </div>
+
+    <h4 class="metrics-sub">Which situation gets which tone?</h4>
+    <table class="metrics-table">
+      <thead>
+        <tr><th>situation</th><th class="num">😊 pos</th><th class="num">😐 neu</th><th class="num">😈 mean</th><th class="num">total</th></tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+
+    <h4 class="metrics-sub">Policy rules fired</h4>
+    <div class="metric-footer">${ruleChips}</div>
+
+    <h4 class="metrics-sub">Feedback / revision loop</h4>
+    <div class="metric-footer">
+      <span class="meta-chip">${reviews.length} review cycle(s)</span>
+      <span class="meta-chip">${rounds} critique round(s)</span>
+      <span class="meta-chip">${revisions} coach revision(s)</span>
+      <span class="meta-chip">${fallbacks} recovery fallback(s)</span>
+      ${stopChips}
+    </div>`;
+}
+
+async function refreshServerMetrics() {
+  const pill = $('serverMetrics');
+  try {
+    const res = await fetch('/api/metrics');
+    const data = await res.json();
+    if (!data.ok) throw new Error('bad response');
+    const t = data.tones || {};
+    pill.textContent = `server: ${data.total} event(s) · 😊${t.positive || 0} 😐${
+      t.neutral || 0
+    } 😈${t.mean || 0}`;
+    pill.title = `Server-side log (this instance): ${data.total} sanitised events`;
+  } catch (_) {
+    pill.textContent = 'server: unavailable';
+  }
+}
+
 /* ------------------------------ composer ----------------------------- */
 
 function autoResize() {
@@ -585,6 +919,20 @@ function newChat() {
   $('chatInput').focus();
 }
 
+function setMode(mode) {
+  state.mode = mode === 'rival' ? 'rival' : 'coach';
+  document.querySelectorAll('.mode-btn').forEach((btn) =>
+    btn.classList.toggle('is-active', btn.dataset.mode === state.mode)
+  );
+  $('toneOpt').classList.toggle('hidden', state.mode !== 'rival');
+  const input = $('chatInput');
+  input.placeholder =
+    state.mode === 'rival'
+      ? 'Talk to the rival: challenge it, insult it, report a score, ask it to review…'
+      : 'Paste your notes or ask me anything…';
+  input.focus();
+}
+
 function init() {
   $('repoLink').href = CONFIG.REPO_URL;
   $('reportLink').href = CONFIG.REPORT_URL;
@@ -595,6 +943,14 @@ function init() {
   )}" target="_blank" rel="noopener">GitHub repository</a> · <a href="${esc(
     CONFIG.REPORT_URL
   )}" target="_blank" rel="noopener">Project report (PDF)</a>`;
+
+  // Agent mode switch (coach / rival)
+  document.querySelectorAll('.mode-btn').forEach((btn) =>
+    btn.addEventListener('click', () => setMode(btn.dataset.mode))
+  );
+  $('toneSelect').addEventListener('change', (e) => {
+    state.preference = e.target.value;
+  });
 
   // Composer
   $('composer').addEventListener('submit', (e) => {
@@ -627,7 +983,20 @@ function init() {
     renderHistory();
   });
 
+  // Tone metrics panel
+  $('resetMetrics').addEventListener('click', () => {
+    localStorage.removeItem(RIVAL_STORAGE_KEY);
+    renderMetrics();
+    toast('Tone metrics cleared for this browser.');
+  });
+  $('refreshMetrics').addEventListener('click', () => {
+    renderMetrics();
+    refreshServerMetrics();
+  });
+
   renderHistory();
+  renderMetrics();
+  refreshServerMetrics();
   checkHealth();
   autoResize();
   input.focus();

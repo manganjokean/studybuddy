@@ -7,6 +7,8 @@ const express = require('express');
 // serverless functions. Mounting the same modules here keeps local
 // development and production running identical code.
 const agentHandler = require('./api/agent');
+const rivalHandler = require('./api/rival');
+const metricsHandler = require('./api/metrics');
 const healthHandler = require('./api/health');
 const { MODEL, KEY_PRESENT } = require('./agent');
 
@@ -19,7 +21,11 @@ app.use(express.static(path.join(__dirname, 'public')));
 /* ------------------------------ routes ------------------------------ */
 
 app.get('/api/health', (req, res) => healthHandler(req, res));
-app.post('/api/agent', (req, res) => agentHandler(req, res));
+// app.all mirrors Vercel, where the function file answers every method and
+// the handler itself decides (405 for the wrong one).
+app.all('/api/metrics', (req, res) => metricsHandler(req, res));
+app.all('/api/agent', (req, res) => agentHandler(req, res));
+app.all('/api/rival', (req, res) => rivalHandler(req, res));
 
 // Anything else that is not an API call falls back to the SPA.
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));

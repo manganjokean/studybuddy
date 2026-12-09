@@ -7,6 +7,10 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
+    "test": "node scripts/test.mjs",
+    "test:unit": "node scripts/test.mjs --unit",
+    "bench": "node scripts/bench.mjs",
+    "shots": "node scripts/shoot.mjs",
     "keycheck": "node scripts/keycheck.js"
   },
   "engines": {

@@ -1,0 +1,8 @@
+StudyBuddy running on http://localhost:3299
+Model: gemini-3.5-flash-lite | API key configured: yes
+[rival error] The quiz has no questions.
+[agent error] The AI service is unreachable (simulated outage). Please try again in a few seconds.
+[metric] {"type":"rival","tone":"positive","situation":"failure","rule":"recovery-rule","reasons":["recovery-rule"],"preference":"auto","sentiment":"neutral","chars":11,"ok":false,"fallback":true,"stopReason":"recovery_template","latencyMs":2,"source":"chat","ts":"2026-12-09T23:23:43.060Z"}
+[metric] {"type":"rival","tone":"mean","situation":"small-talk","rule":"weighted-small-talk","reasons":["weighted-small-talk"],"preference":"auto","sentiment":"neutral","chars":11,"ok":true,"fallback":false,"stopReason":"max_steps","latencyMs":0,"source":"chat","ts":"2026-12-09T23:23:43.089Z"}
+[metric] {"type":"rival","tone":"positive","situation":"greeting","rule":"weighted-greeting","reasons":["weighted-greeting"],"preference":"auto","sentiment":"neutral","chars":11,"ok":true,"fallback":false,"stopReason":"final_text","latencyMs":804,"source":"chat","ts":"2026-12-09T23:23:46.527Z"}
+[metric] {"type":"rival","tone":"mean","situation":"greeting","rule":"user-preference","reasons":["user-preference"],"preference":"sassy","sentiment":"neutral","chars":13,"ok":true,"fallback":false,"stopReason":"final_text","latencyMs":912,"source":"chat","ts":"2026-12-09T23:23:47.448Z"}

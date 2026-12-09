@@ -30,14 +30,14 @@
 \newcommand{\studentid}{STUDENT ID}
 \newcommand{\coursename}{Web Client-Side Programming}
 \newcommand{\instructorname}{INSTRUCTOR NAME}
-\newcommand{\appurl}{https://studybuddy-XXXX.vercel.app}
+\newcommand{\appurl}{https://week9project1.vercel.app}
 \newcommand{\repourl}{https://github.com/manganjokean/studybuddy}
 
 \hypersetup{
   colorlinks=true,
   urlcolor=linkblue,
   linkcolor=linkblue,
-  pdftitle={StudyBuddy - AI Study Coach Agent},
+  pdftitle={StudyBuddy \& RivalBuddy - Multi-Agent Study Coach System},
   pdfauthor={\studentname}
 }
 
@@ -66,10 +66,10 @@
   \centering
   \vspace*{1.5cm}
 
-  {\Huge\bfseries StudyBuddy\\[6pt]\large AI Study Coach Agent\par}
+  {\Huge\bfseries StudyBuddy \& RivalBuddy\\[6pt]\large Multi-Agent Study Coach System\par}
 
   \vspace{1.2cm}
-  {\Large An AI-agent web application built with Node.js, Express and the Google Gemini API\par}
+  {\Large Two collaborating AI agents built with Node.js, Express and the Google Gemini API\par}
 
   \vspace{2.2cm}
 
@@ -100,19 +100,23 @@
 % =====================================================================
 \begin{abstract}
 \noindent
-StudyBuddy is a publicly deployed web application that helps students turn their own lecture
-notes into interactive study material. The project implements an \emph{AI agent} rather than a
-plain chatbot: a Node.js/Express back end exposes a set of tools to the Google Gemini model, and
-an agentic loop lets the model decide which tool to call, execute it on the server, feed the
-result back, and only then produce a final answer for the user. The client side is a chat
-interface written in vanilla HTML, CSS and JavaScript: user and agent turns appear as bubbles, the
-agent's tool calls are animated as a visible plan, and the quiz, flashcards or explanation built
-by a tool are rendered inline in the same conversation.
-Quiz results are persisted in the browser with \texttt{localStorage}. The application is deployed
-on Vercel and the Gemini API key is kept entirely outside the repository through environment
+StudyBuddy \& RivalBuddy is a publicly deployed multi-agent web application that helps students
+turn their own lecture notes into interactive study material --- and then argues with them about
+it. Two AI agents collaborate in feedback loops. The \emph{coach} agent runs a classic agentic
+loop: a Node.js/Express back end exposes tools to the Google Gemini model, the model decides which
+tool to call, the server executes it, and the structured result drives interactive quiz,
+flashcard and explanation components in the browser. The \emph{rival} agent is a second persona
+that answers in one of three tones --- positive, neutral or mean --- selected by a deterministic,
+rule-based policy over the observed \emph{situation} (greeting, insult, score report, distress,
+failure,~$\ldots$). Every artefact can be handed to the rival, which critiques it against a fixed
+checklist and forces the coach to revise it; the loop stops on explicit rules (\emph{pass},
+\emph{max\_revisions}, \emph{revision\_failed}). Each tone decision and each revision cycle is
+recorded as a sanitised event, aggregated by an in-app metrics panel and by \texttt{GET
+/api/metrics}, so the report can state exactly how often --- and in which situation --- each tone
+is chosen. A 34-case automated test suite retains sanitised logs for normal tasks, invalid
+inputs, simulated API and tool failures and loop termination. The application is deployed on
+Vercel; the Gemini API key is kept entirely outside the repository through environment
 variables, a strict \texttt{.gitignore} and an automated pre-push secret scanner.
-This report describes the requirements, architecture, agent design, implementation,
-deployment, security measures, testing, and lessons learned during the project.
 \end{abstract}
 
 \tableofcontents
@@ -131,11 +135,23 @@ flashcard deck, or explain a concept at an appropriate level. The distinctive fe
 project is that the model does not simply emit text: it \emph{calls tools} that the server
 executes, and the structured output of those tools drives the interactive front end.
 
+The second agent, \textbf{RivalBuddy}, turns a single-agent helper into a multi-agent system.
+It chats as a competitive sparring partner whose tone is chosen by a measurable policy, and it
+reviews the coach's output in a critique$\rightarrow$revise loop that hands work back and forth
+between the two agents. Both the tone choices and the revision cycles are instrumented, so the
+system's behaviour can be reported as numbers rather than impressions.
+
 \subsection*{Project objectives}
 \begin{itemize}[leftmargin=*]
   \item Build a working web application whose front end demonstrates client-side skills
         (DOM manipulation, \texttt{fetch}, event handling, state, local persistence, responsive CSS).
   \item Implement an AI agent with a real tool-calling loop, not a single chat completion.
+  \item Add a second agent that collaborates with the first in a feedback/revision loop, with
+        visible handoffs, tool calls, outputs and revisions.
+  \item Give the rival three response tones (positive, neutral, mean) chosen by a rule-based
+        policy, and measure how often and in which situation each tone is used.
+  \item Test normal tasks, invalid inputs, API/tool failures and loop termination, and retain the
+        results as sanitised logs.
   \item Deploy the application to a public host so it can be opened by anyone.
   \item Keep the API key out of source control and out of the browser.
   \item Produce this report, linked to the live application and the source repository.
@@ -147,7 +163,7 @@ executes, and the structured output of those tools drives the interactive front 
 
 \begin{table}[h]
 \centering
-\caption{Functional and non-functional requirements.}
+\caption{Functional and non-functional requirements (Project 2 scope).}
 \label{tab:reqs}
 \begin{tabular}{@{}p{1.2cm}p{6.6cm}p{4.4cm}@{}}
 \toprule
@@ -161,6 +177,11 @@ FR-5 & Flashcard deck with flip interaction & Implemented \\
 FR-6 & Structured concept explanation & Implemented \\
 FR-7 & Persist quiz history locally in the browser & Implemented (\texttt{localStorage}) \\
 FR-8 & Graceful error handling for invalid input, rate limits and API failures & Implemented \\
+FR-9 & Second agent (rival) with its own persona, tools and loop & Implemented (\texttt{askCoach} handoff) \\
+FR-10 & Rival answers in positive, neutral or mean tones & Implemented (rule-based policy) \\
+FR-11 & Critique $\rightarrow$ revise loop between the two agents with stopping rules & Implemented (3 stop reasons) \\
+FR-12 & Metrics: how often / in which situation each tone is chosen & Implemented (panel + \texttt{/api/metrics}) \\
+FR-13 & Automated tests for normal, invalid, failure and termination cases & Implemented (34 cases, logs retained) \\
 NFR-1 & Deployed to a public URL & Vercel \\
 NFR-2 & No API key in the repository or in client-side code & Enforced by tooling \\
 NFR-3 & Responsive layout, no front-end framework & Vanilla HTML/CSS/JS \\
@@ -180,9 +201,11 @@ NFR-3 & Responsive layout, no front-end framework & Vanilla HTML/CSS/JS \\
 \midrule
 Front end   & HTML5, CSS3, vanilla ES6 JS & Course focus: client-side programming \\
 Back end    & Node.js 22+ / Express 5     & Simple static + JSON API server \\
-AI model    & Google Gemini (\texttt{gemini-3.8-flash}) & Native function calling, free tier \\
+AI model    & Google Gemini (\texttt{gemini-3.5-flash-lite}) & Function calling + JSON schema in $\approx$1.5\,s (Sec.~\ref{sec:bench}) \\
+AI model 2  & same model, second persona  & Coach and rival share one key/pipeline \\
 API style   & REST (\texttt{generateContent}) & No SDK dependency, transparent requests \\
 Hosting     & Vercel                       & Static files + Node serverless functions, free tier \\
+Testing     & Node built-in runner (\texttt{scripts/test.mjs}) & No extra dependency; fault injection \\
 Versioning  & Git / GitHub                 & Required repository link \\
 Report      & \LaTeX~on~Overleaf & PDF output (required deliverable) \\
 \bottomrule
@@ -198,29 +221,40 @@ serverless function in production -- which is the only component that holds the 
 
 \begin{figure}[h]
 \centering
+\resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[
-  node distance=1.6cm and 1.1cm,
-  box/.style={draw=accent, line width=1pt, rounded corners=8pt, align=center, inner sep=9pt, minimum width=2.4cm},
+  box/.style={draw=accent, line width=1pt, rounded corners=8pt, align=center, inner sep=8pt, text width=2.5cm},
+  shared/.style={draw=darkgrey!60, dashed, rounded corners=8pt, align=center, inner sep=7pt, text width=2.7cm},
   host/.style={draw=darkgrey!70, dashed, rounded corners=8pt, inner sep=10pt},
-  arr/.style={-{Stealth[length=3mm]}, thick, darkgrey}
+  arr/.style={-{Stealth[length=3mm]}, thick, darkgrey},
+  lbl/.style={font=\footnotesize, midway, above, inner sep=2pt}
 ]
-  \node[box] (browser) {\textbf{Browser}\\ \texttt{public/}\\ index.html \\ styles.css \\ app.js};
-  \node[box, right=of browser] (server) {\textbf{API handler}\\ \texttt{api/agent.js}\\ \texttt{(shared with Express)}};
-  \node[box, right=of server] (agent) {\textbf{Agent loop}\\ \texttt{agent.js}\\ tools + schema};
-  \node[box, right=of agent] (gemini) {\textbf{Gemini API}\\ \texttt{gemini-3.8-flash}};
+  \node[box] (browser) at (0,0) {\textbf{Browser}\\ {\ttfamily public/}\\ mode switch\\ metrics panel};
+  \node[box] (api) at (4.3,0) {\textbf{API handlers}\\ {\ttfamily api/agent.js}\\ {\ttfamily api/rival.js}\\ {\ttfamily api/}\\ {\ttfamily metrics.js}};
+  \node[box] (coach) at (8.8,1.4) {\textbf{Coach agent}\\ {\ttfamily agent.js}\\ 3 tools, 4 steps};
+  \node[box] (rival) at (8.8,-1.4) {\textbf{Rival agent}\\ {\ttfamily rival.js}\\ \texttt{askCoach}, 3 steps};
+  \node[shared] (policy) at (8.8,-3.4) {\ttfamily tone.js\\ \ttfamily critique.js\\ \ttfamily metrics.js};
+  \node[box] (gemini) at (13.3,0) {\textbf{Gemini API}\\ {\ttfamily gemini-3.5-}\\ {\ttfamily flash-lite}};
 
   \node[host, fit=(browser)] (bhost) {};
-  \node[host, fit={(server)(agent)}, label={[font=\small]below:Vercel serverless function (Node.js)}] (shost) {};
+  \node[host, fit={(api)(coach)(rival)(policy)}, label={[font=\small]below:Vercel serverless function (Node.js)}] (shost) {};
   \node[host, fit=(gemini)] (ghost) {};
   \node[font=\small, above=0.15cm of bhost] {client};
   \node[font=\small, above=0.15cm of ghost] {third party};
 
-  \draw[arr] (browser) -- node[above,font=\small]{\texttt{fetch} JSON} (server);
-  \draw[arr] (server) -- node[above,font=\small]{tool loop} (agent);
-  \draw[arr] (agent) -- node[above,font=\small]{\texttt{x-goog-api-key}} (gemini);
-\end{tikzpicture}
-\caption{Request flow. The API key exists only inside the Vercel environment (or the developer's
-local \texttt{.env}).}
+  \draw[arr] (browser) -- node[lbl] {\texttt{fetch} JSON} (api);
+  \draw[arr] (api) -- node[lbl, above] {} (coach);
+  \draw[arr] (api) -- node[lbl, below] {} (rival);
+  \draw[arr, <->] (coach) -- node[lbl] {handoff / revise} (rival);
+  \draw[arr, dashed] (rival) -- (policy);
+  \draw[arr] (coach) -- node[lbl] {\texttt{x-goog-api-key}} (gemini);
+  \draw[arr] (rival) -- (gemini);
+  \draw[arr, dashed] (policy.west) -- node[lbl, below] {\texttt{GET /api/metrics}} (api.south);
+\end{tikzpicture}%
+}
+\caption{Request flow. The coach and rival agents hand work to each other; the shared policy,
+checklist and metric recorder live beside them. The API key exists only inside the serverless
+environment, or in the developer's local \texttt{.env} file.}
 \label{fig:arch}
 \end{figure}
 
@@ -228,17 +262,27 @@ local \texttt{.env}).}
 \begin{lstlisting}[language=bash]
 studybuddy/
 |-- server.js            # Express server for local dev, mounts ./api
-|-- agent.js             # agent loop, tool schemas, tool implementations
+|-- agent.js             # COACH: agent loop, tool schemas, tool implementations
+|-- rival.js             # RIVAL: chat loop + critique -> revise pipeline
+|-- tone.js              # rule-based tone policy (pure, unit-tested)
+|-- critique.js          # artefact checklist + validators (pure)
+|-- metrics.js           # sanitised event log + aggregation
 |-- api/
 |   |-- agent.js         # POST /api/agent   (Vercel function + Express route)
-|   `-- health.js        # GET  /api/health  (Vercel function + Express route)
+|   |-- rival.js         # POST /api/rival   (chat OR review cycle)
+|   |-- metrics.js       # GET  /api/metrics (aggregated tone metrics)
+|   `-- health.js        # GET  /api/health
 |-- vercel.json          # Vercel config: static output public/, 30s limit
-|-- scripts/keycheck.js  # pre-push secret scanner
-|-- scripts/shoot.mjs    # headless UI test + report screenshots
+|-- scripts/
+|   |-- test.mjs         # 34-case test suite -> test/results/ (retained)
+|   |-- shoot.mjs        # Playwright UI test + report screenshots
+|   |-- bench.mjs        # model latency benchmark
+|   `-- keycheck.js      # pre-push secret scanner
 |-- public/
-|   |-- index.html       # markup: chat thread, composer, artefact cards
-|   |-- styles.css       # theming, quiz UI, 3D flip cards, responsive
-|   `-- app.js           # fetch, trace animation, quiz logic, storage
+|   |-- index.html       # markup: thread, composer, mode switch, metrics
+|   |-- styles.css       # theming, rival bubbles, metrics bars, responsive
+|   `-- app.js           # fetch, traces, quiz, review, metrics storage
+|-- test/results/        # committed test evidence (JSON + sanitised logs)
 |-- report/              # this LaTeX report + figures
 |-- .env                 # API key (gitignored, never pushed)
 `-- .env.example         # placeholder committed on purpose
@@ -282,7 +326,7 @@ for (let step = 0; step < MAX_STEPS; step++) {
 \subsection*{Available tools}
 \begin{table}[h]
 \centering
-\caption{Tools exposed to the model.}
+\caption{Tools exposed to the models.}
 \begin{tabular}{@{}lp{4.4cm}p{6.4cm}@{}}
 \toprule
 \textbf{Tool} & \textbf{Arguments} & \textbf{Behaviour} \\
@@ -293,6 +337,10 @@ for (let step = 0; step < MAX_STEPS; step++) {
   & Produces front/back card pairs, filtered for well-formed entries \\
 \texttt{explainConcept} & \texttt{concept, level}
   & Free-text answer forced into \texttt{\#\#} sections so the client can render it reliably \\
+\texttt{askCoach} & \texttt{request}
+  & \textbf{Rival only.} Runs the coach agent nested and returns its reply, trace and artefacts \\
+\texttt{critique} / \texttt{revise} & artefact + findings
+  & \textbf{Review cycle only.} Deterministic checklist, then a coach revision (JSON schema) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -310,6 +358,115 @@ for (let step = 0; step < MAX_STEPS; step++) {
   \item \textbf{Friendly errors}: HTTP 429, 400/403 and network failures are mapped to plain-language
         messages; technical details are written to the server log only.
 \end{itemize}
+
+% =====================================================================
+\section{Multi-Agent Design}
+
+Two agents share one model, one key and one HTTP pipeline, but have different system prompts,
+tools, step budgets and stopping rules. The user switches between them with the Coach/Rival mode
+toggle; the browser attributes every trace entry and bubble to the agent that produced it.
+The overall shape follows the reference architecture studied for this project: staged work with
+typed artefacts, a critic that emits a structured issue list, a remediation step and a
+deterministic verifier that decides when the loop may stop~\cite{chains} --- scaled down to a
+study-coach setting, where the ``verifier'' is the rival's fixed checklist and every stage is
+telemetry-friendly by construction.
+
+\subsection*{Coach and rival at a glance}
+
+\begin{table}[h]
+\centering
+\caption{The two agents.}
+\label{tab:agents}
+\begin{tabular}{@{}lp{5.6cm}p{5.4cm}@{}}
+\toprule
+ & \textbf{Coach (StudyBuddy)} & \textbf{Rival (RivalBuddy)} \\
+\midrule
+Persona   & Supportive study tutor & Competitive sparring partner \\
+Tools     & \texttt{generateQuiz}, \texttt{generateFlashcards}, \texttt{explainConcept}
+          & \texttt{askCoach} (nested handoff into the coach loop) \\
+Step budget & \texttt{MAX\_STEPS} $= 4$ & \texttt{RIVAL\_MAX\_STEPS} $= 3$ \\
+Output    & artefacts + summary text & tone-tagged reply + policy metadata \\
+Stops when & plain text returned, or \texttt{max\_steps}, \texttt{tool\_failure} absorbed
+          & plain text, \texttt{max\_steps}, or recovery template \\
+On API failure & HTTP \texttt{502} with a friendly message & \texttt{200} with a tone-matched recovery template \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{Handoffs}
+
+The rival's single tool, \texttt{askCoach}, performs a \emph{real} nested handoff: the rival loop
+pushes the request into \texttt{runAgent} (the coach loop) and receives the coach's reply, trace
+and structured results, which are merged into the rival's own trace with an agent attribution.
+A rival chat turn that asks for a quiz therefore ends with the rival's commentary \emph{and} a
+fully rendered coach artefact in the same message. Conversely, the review pipeline hands the
+coach's artefact to the rival for critique and hands the findings back to the coach for revision
+--- work moves in both directions, and every hop appears in the on-screen trace:
+
+\begin{lstlisting}[language=Java,caption={Review / revision loop (rival.js runReview).}]
+for (let round = 0; round <= MAX_REVISIONS; round++) {   // MAX_REVISIONS = 2
+  const critique = await critiqueArtefact(artefact);     // rival, checklist
+  if (critique.severity === 'clean') return stop('pass');
+  if (round === MAX_REVISIONS)       return stop('max_revisions');
+  try {
+    artefact = await reviseArtefact(artefact, critique.findings);   // coach
+  } catch (e) { return stop('revision_failed'); }        // critique still returned
+}
+\end{lstlisting}
+
+\subsection*{Stopping and recovery rules}
+
+\begin{table}[h]
+\centering
+\caption{Stopping and recovery rules.}
+\label{tab:stops}
+\begin{tabular}{@{}lp{4.6cm}p{5.4cm}@{}}
+\toprule
+\textbf{Signal} & \textbf{Rule} & \textbf{Effect} \\
+\midrule
+Model returns plain text & normal completion & reply shown, loop exits \\
+Step budget exhausted & \texttt{max\_steps} & last safe reply, \texttt{stopReason} reported \\
+Tool throws & error injected into the conversation & loop continues; user still gets a reply \\
+Model unreachable & \texttt{recovery\_template} (rival) / \texttt{502} (coach)
+  & rival re-tones to \emph{positive} --- never mean when the system failed \\
+Artefact clean & \texttt{pass} & review stops after 1 critique round \\
+2 revisions applied & \texttt{max\_revisions} & critique returned, work flagged as still imperfect \\
+Revision throws & \texttt{revision\_failed} & critique is still delivered to the user \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{The tone policy}
+
+The rival's tone is never left to the model. \texttt{tone.js} classifies the message into a
+\emph{situation} (greeting, insult, score report, praise, distress, failure, small talk, quiz or
+challenge request) and applies a deterministic policy with fixed precedence:
+
+\begin{table}[h]
+\centering
+\caption{Tone policy, highest precedence first.}
+\label{tab:tone}
+\begin{tabular}{@{}clp{5.6cm}c@{}}
+\toprule
+\textbf{\#} & \textbf{Rule} & \textbf{Condition} & \textbf{Tone} \\
+\midrule
+1 & \texttt{safety-rule}    & distress / self-harm language detected & always positive \\
+2 & \texttt{recovery-rule}  & model or tool failure this turn        & always positive \\
+3 & \texttt{explicit-request} & ``be mean / be nice / be neutral''    & as asked \\
+4 & \texttt{user-preference}  & mood selector (auto/nice/neutral/sassy) & as selected \\
+5 & \texttt{retaliation-rule} & user insulted the rival              & mean \\
+6 & score rules & $\geq 80\%$ / 40--79\% / $< 40\%$ reported  & mean / neutral / positive \\
+7 & \texttt{graceful-acceptance} & user praised the rival            & positive \\
+8 & weighted branches & greeting, quiz, challenge, small talk      & sampled (40/40/20\ldots) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Rules 1 and 2 dominate deliberately: the system never punishes a user for its own failure, and
+never replies with hostility when the user is in distress. Weighted branches use a seeded RNG so
+tests can assert the full distribution. Every decision emits a fixed field list --- tone,
+situation, rule, reasons, preference, stop reason and latency --- and never the raw user text,
+which is not part of the record at all.
 
 % =====================================================================
 \section{Client-Side Implementation}
@@ -336,6 +493,19 @@ any framework.
         so the agent can answer follow-ups in context.
   \item \textbf{Composer}: \emph{Enter} sends, \emph{Shift+Enter} inserts a newline, the textarea
         grows with its content, and mode/level/item selectors steer the agent's tool choice.
+  \item \textbf{Coach / Rival mode switch}: one toggle swaps the persona, system behaviour and
+        bubble styling; a mood selector (auto, nice, neutral, sassy) is only shown in rival mode
+        and maps directly onto rule 4 of the tone policy.
+  \item \textbf{Tone badges}: every rival bubble carries a badge row --- tone emoji, situation,
+        the policy rule that fired, \texttt{stopReason} and latency --- so the metrics are visible
+        where they happen, not just in a dashboard.
+  \item \textbf{Review cycle UI}: each artefact card has a \emph{Rival review} button. The client
+        posts the artefact to \texttt{/api/rival}, renders the critique as a rival bubble with a
+        handoff banner, marks the original card \emph{superseded}, and renders the coach's revised
+        artefact with a green highlight.
+  \item \textbf{Metrics panel}: tone bars, a situation $\times$ tone matrix, rules-fired counts
+        and revision-loop statistics, fed from \texttt{localStorage} (authoritative on a
+        serverless host) merged with the server snapshot at \texttt{/api/metrics}.
   \item \textbf{Resilience}: spinner on the send button, toast notifications for errors, and all
         dynamic text inserted through an HTML-escaping helper to avoid injection from model output.
   \item \textbf{Responsive layout}: a single-column chat shell that adapts below 780\,px, with
@@ -380,6 +550,25 @@ any framework.
 \end{minipage}
 \end{figure}
 
+\begin{figure}[h]
+\centering
+\begin{minipage}{0.48\textwidth}
+  \centering \figslot{app-rival}
+  \caption{Rival mode: tone badges showing positive, neutral and mean replies chosen by the policy.}
+\end{minipage}\hfill
+\begin{minipage}{0.48\textwidth}
+  \centering \figslot{app-review}
+  \caption{Rival review cycle: critique bubble, handoff trace and the revised artefact.}
+\end{minipage}
+\end{figure}
+
+\begin{figure}[h]
+  \centering \figslot{app-metrics}
+  \caption{Metrics panel: tone distribution, situation $\times$ tone matrix, rules fired and
+  revision-loop statistics.}
+  \label{fig:metrics}
+\end{figure}
+
 % =====================================================================
 \section{Deployment}
 
@@ -403,9 +592,10 @@ only the runtime around them differs.
 \end{enumerate}
 
 \paragraph{Free-tier caveat.} Nothing sleeps between requests: static assets are served from a CDN
-and only the two functions cold-start, which adds well under a second to the first request.
+and only the functions cold-start, which adds well under a second to the first request.
 The configured 30-second function limit is comfortably above the agent's typical end-to-end
-latency (three to four model calls).
+latency (three to four model calls). On Vercel each function file runs as its own serverless
+instance, which is why the metrics endpoint aggregates per instance (Section~\ref{sec:bench}).
 
 % =====================================================================
 \section{Security: API Key Handling}
@@ -445,30 +635,162 @@ placeholder was never replaced and reports \emph{``API key missing''} in the hea
 instead of failing obscurely at request time.
 
 % =====================================================================
-\section{Testing}
+\section{Metrics and Evaluation}
+\label{sec:bench}
+
+\subsection*{What is measured}
+
+Every rival chat turn and every review cycle produces one sanitised event: a small fixed record
+with the tone, situation, rule, preference, stop reason, latency and outcome flags. The raw user
+message is deliberately \emph{not} part of the event --- metrics must never become a
+leak. Events go to a ring buffer in memory, an append-only \texttt{logs/metrics.jsonl} on disk
+(tmpfs on Vercel) and a stdout \texttt{[metric]} line, then are aggregated into:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Tone distribution} --- counts and percentages for positive / neutral / mean.
+  \item \textbf{Situation $\times$ tone matrix} --- the required answer to ``in which situation
+        does it choose each tone'' (Figure~\ref{fig:metrics}).
+  \item \textbf{Rules fired} --- how often each policy rule (safety, retaliation, mercy,
+        weighted branches\ldots) was the deciding one.
+  \item \textbf{Revision loop} --- cycles, critique rounds, coach revisions, average rounds per
+        cycle, stop-reason breakdown and recovery-template fallbacks.
+\end{itemize}
+
+The browser keeps its own copy in \texttt{localStorage} and merges the server snapshot from
+\texttt{GET /api/metrics}. Because Vercel runs each function file as an independent serverless
+instance with cold-started memory, the server-side buffer is per-instance; the client-side
+aggregate is therefore the authoritative display, and \texttt{logs/metrics.jsonl} retains the
+server-side stream. This limitation is documented rather than hidden.
+
+\subsection*{Model selection benchmark}
+
+Before wiring the agents, three candidate models were measured with \texttt{npm run bench}
+(chat prompt + JSON-schema prompt, same day, same key):
 
 \begin{table}[h]
 \centering
-\caption{Test cases executed before submission.}
-\begin{tabular}{@{}lp{6.4cm}l@{}}
+\caption{Model latency benchmark (\texttt{bench.mjs}, three samples per cell).}
+\label{tab:bench}
+\begin{tabular}{@{}lcccl@{}}
 \toprule
-\textbf{Area} & \textbf{Case} & \textbf{Result} \\
+\textbf{Model} & \textbf{Chat} & \textbf{JSON} & \textbf{Tool calling} & \textbf{Verdict} \\
 \midrule
-Health     & \texttt{GET /api/health} reports model and key status & Pass \\
-Validation & Empty message returns \texttt{400} with a clear error & Pass \\
-Validation & Oversized message rejected (\texttt{413}) & Pass \\
-Errors     & Malformed JSON body returns \texttt{400}, not \texttt{500} & Pass \\
-Errors     & Missing key returns an actionable message & Pass \\
-Errors     & Rate limit (HTTP 429) mapped to friendly text & Pass \\
-Routing    & Unknown \texttt{/api} route returns JSON \texttt{404} & Pass \\
-Routing    & Deep links fall back to the single-page app & Pass \\
-Agent      & Quiz generated, validated and rendered interactively & Pass \\
-Agent      & Flashcards flip, shuffle and re-render & Pass \\
-Agent      & Score written to and read from \texttt{localStorage} & Pass \\
-Security   & \texttt{git ls-files} contains no \texttt{.env} & Pass \\
+\texttt{gemini-3.5-flash-lite} & 915\,ms & 1\,416\,ms & yes & \textbf{default} \\
+\texttt{gemini-3.1-flash-lite} & 511\,ms & 2\,168\,ms & yes & fastest chat \\
+\texttt{gemini-3.8-flash}      & 36\,971\,ms & 70\,024\,ms & yes & rejected \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\texttt{gemini-3.8-flash} answered in 20--72\,s, well past Vercel's 30\,s function cap --- every
+multi-turn agent request would have been cut off. The lite model answers in $\approx$1.5\,s while
+supporting the same function-calling and JSON-schema features, so it became the default
+(\texttt{GEMINI\_MODEL} still overrides it). This decision, made from measurement rather than
+assumption, is what keeps the live demo inside the free tier.
+
+\subsection*{Observed behaviour}
+
+The rival's reply is always accompanied by its policy metadata, so tone choices are auditable
+at run time. In the retained test run, recovery and safety behaved exactly as specified: a
+simulated outage produced \texttt{positive} via \texttt{recovery-rule}, an insult produced
+\texttt{mean} via \texttt{retaliation-rule}, a reported 95\% produced \texttt{mean} via
+\texttt{rival-deflects-high-score} and a reported 3/10 produced \texttt{positive} via
+\texttt{mercy-rule}. Review cycles stop on all three documented reasons (\texttt{pass},
+\texttt{max\_revisions}, \texttt{revision\_failed}) depending on whether the checklist passes,
+the coach fixes everything, or the revision call itself fails.
+
+% =====================================================================
+\section{Testing}
+
+Testing is automated in \texttt{scripts/test.mjs} (\texttt{npm test}): 34 cases across nine
+groups, run against a locally spawned server with fault injection enabled
+(\texttt{ALLOW\_TEST\_FAULTS=1}). Results are retained as evidence in
+\texttt{test/results/} --- one JSON file, one text log and one server log per run, all passed
+through a redaction filter that replaces anything key-shaped with \texttt{[REDACTED\_KEY]}.
+Only three cases call the real model (one coach quiz, two rival turns) to keep testing cheap.
+
+\begin{table}[h]
+\centering
+\caption{Automated test suite (34 cases, \texttt{npm test}).}
+\label{tab:tests}
+\begin{tabular}{@{}lp{6.4cm}l@{}}
+\toprule
+\textbf{Group (cases)} & \textbf{What it proves} & \textbf{Result} \\
+\midrule
+policy (3)        & Rule table, weighted branches with injected RNG, reason on every decision & Pass \\
+critique (4)      & Checklist flags broken/valid artefacts, rejects malformed input & Pass \\
+agent (3)         & Loop stops at \texttt{MAX\_STEPS}, tool failures absorbed, API failure $\rightarrow$ 502 with no key material & Pass \\
+rival (3)         & Nested handoff terminates, outage re-tones to positive, preference overrides situation & Pass \\
+review (4)        & Stop reasons \texttt{pass} / \texttt{max\_revisions} / \texttt{revision\_failed}, invalid artefact $\rightarrow$ 400 & Pass \\
+metrics (2)       & Events recorded, snapshot aggregates; no key in any payload & Pass \\
+http (8)          & Normal task, empty/oversized/malformed input $\rightarrow$ 400/413/400, wrong method $\rightarrow$ 405, unknown route $\rightarrow$ 404 & Pass \\
+fault (4)         & Simulated API failure (502 / recovery template), simulated loop termination for both agents & Pass \\
+live (3)          & Real quiz generation, rival tone metadata, mood selector forcing a tone & Pass \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Complementing this, the \texttt{shots} script drives the real UI with Playwright (25/25 checks):
+quiz answering, flashcard flips, explanation sections, rival mode switching, tone badges,
+the critique and revision rendering, the metrics panel, and a zero-JavaScript-error assertion.
+Its mocks compute tone decisions with the \emph{real} \texttt{tone.js} policy, so the report
+screenshots show genuine policy behaviour.
+
+\begin{lstlisting}[language=bash,caption={Running the suite; logs are retained in test/results/.}]
+$ npm test
+  34/34 passed
+  Results written to test/results/run-2026-12-09T23-00-22-125Z.json
+\end{lstlisting}
+
+% =====================================================================
+\section{Comparison with the Midterm}
+
+The midterm submission was a single-agent study coach: one loop, one persona, three tools, no
+measurement. Project 2 keeps that foundation and adds the agentic collaboration layer.
+
+\begin{table}[h]
+\centering
+\caption{Midterm versus Project 2.}
+\label{tab:midterm}
+\begin{tabular}{@{}lp{4.6cm}p{5.4cm}@{}}
+\toprule
+ & \textbf{Midterm} & \textbf{Project 2} \\
+\midrule
+Agents & 1 (coach) & 2 (coach + rival) with mutual handoffs \\
+Collaboration & none & critique $\rightarrow$ revise loop with 3 stop reasons \\
+Persona variation & single tone & positive / neutral / mean chosen by a rule policy \\
+Measurement & none & tone $\times$ situation matrix, rules fired, loop stats \\
+Tests & manual checks & 34 automated cases + 25 Playwright checks, logs retained \\
+Model & \texttt{gemini-3.8-flash} (too slow to ship) & \texttt{gemini-3.5-flash-lite}, chosen by benchmark \\
+Structure & 2 API files & 6 modules, fault injection, sanitised event log \\
+Deployment & live & live (same URL), now covering both agents \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two lessons from the midterm carried over directly: structured output must be schema-enforced,
+and secrets must be guarded by tooling rather than by discipline.
+
+% =====================================================================
+\section{AI Use Disclosure}
+
+This project was developed with AI assistance, in keeping with the course policy of disclosing
+how generative AI was used. The disclosure is deliberately specific:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Gemini API} powers the application itself --- the coach and rival agents, tool
+        arguments and revisions are all model-generated at run time; this is the subject of the
+        project, not a shortcut around it.
+  \item \textbf{Conversational AI} was used while writing the application code, the test suite
+        and this report: drafting modules, debugging Express 5 and Playwright issues, and
+        reviewing the prose. Every generated fragment was read, adapted and verified against the
+        running system.
+  \item \textbf{What was not delegated}: architectural decisions (two-agent split, tone-policy
+        precedence, stop rules), the choice of default model (measured with \texttt{bench.mjs}),
+        and the security design (.gitignore-first, keycheck scanner).
+  \item \textbf{No student work was outsourced}: the requirements analysis, evaluation numbers
+        and lessons learned reflect runs performed for this submission.
+\end{itemize}
 
 % =====================================================================
 \section{Challenges and Lessons Learned}
@@ -488,21 +810,39 @@ Security   & \texttt{git ls-files} contains no \texttt{.env} & Pass \\
         scanner turned ``don't leak the key'' from a reminder into an enforced rule.
   \item \textbf{Free-tier realities.} Cold starts and rate limits must be planned for when the
         application is demonstrated live.
+  \item \textbf{A second agent needs its own budget.} Nesting the coach inside the rival multiplies
+        step counts (3 handoffs $\times$ 4 nested steps $= 12$ trace entries), so stopping rules
+        had to be asserted \emph{per nested run}, not per request.
+  \item \textbf{Tone policy over prompt hope.} Asking the model to ``be a bit mean sometimes''
+        produced unusable variance. Moving the decision into a deterministic policy with testable
+        precedence made the behaviour measurable --- and the metrics worth reporting.
+  \item \textbf{Recovery must be a rule, not a wish.} The first outage test returned a neutral
+        template because the failure happened after tone selection; re-toning on failure
+        (rule 2) turned an accident into a guarantee.
+  \item \textbf{Serverless memory is ephemeral.} In-memory metrics reset per cold start on Vercel,
+        so the browser store was made authoritative and the limitation documented instead of
+        papered over.
 \end{itemize}
 
 % =====================================================================
 \section{Conclusion}
 
-StudyBuddy meets every requirement of the brief: it is a working web application built with a
-JavaScript framework-free client and an Express back end, it uses an AI agent with a genuine
-tool-calling loop, it is deployed publicly, it keeps its API key out of GitHub by construction,
-and this report links to both the live application and the repository.
+StudyBuddy \& RivalBuddy meets every requirement of the brief: it is a working web application
+built with a JavaScript framework-free client and an Express back end, it uses AI agents with
+genuine tool-calling loops, the two agents hand work to each other in a critique$\rightarrow$revise
+cycle governed by explicit stopping and recovery rules, the rival's three tones are chosen by a
+measured policy with a situation$\times$tone matrix to prove it, it is deployed publicly, it keeps
+its API key out of GitHub by construction, and this report links to both the live application and
+the repository.
 
 The most valuable outcome was understanding the difference between a chatbot and an agent:
 giving the model \emph{actions} to perform, and validating what comes back, is what allowed a
-single conversation to produce interactive artefacts the browser could render. Future work would
-add spaced-repetition scheduling for flashcards, server-side persistence of study history, and
-streaming responses so the plan trace appears in real time.
+single conversation to produce interactive artefacts the browser could render. Adding the second
+agent showed the next step: collaboration needs contracts --- tool budgets, stop reasons and
+sanitised logs --- or two agents are just twice the unpredictability. Future work would add
+spaced-repetition scheduling for flashcards, server-side persistence of study history, streaming
+responses so the plan trace appears in real time, and a persistent metrics store shared across
+serverless instances.
 
 % =====================================================================
 \section*{Links}
@@ -513,6 +853,13 @@ streaming responses so the plan trace appears in real time.
 \end{itemize}
 
 \begin{thebibliography}{9}
+\bibitem{chains}
+W. Villalobos, Y. Kumar, J. Marchena, J. J. Li and D. Kruger,
+\emph{Collaborative Human-``AI ageNt Swarm'' for Conducting Scientific Research},
+in Proc. Twentieth International Conference on Digital Society (ICDS 2026), pp. 8--15,
+Venice, Italy, May 2026,
+\url{https://www.thinkmind.org/library/ICDS/ICDS_2026/icds_2026_1_30_10034.html}.
+
 \bibitem{gemini}
 Google AI for Developers, \emph{Generating content --- Gemini API},
 \url{https://ai.google.dev/api/generate-content}, accessed 2026.
@@ -527,6 +874,10 @@ Vercel, \emph{Documentation --- Node.js Functions},
 \bibitem{agentic}
 S. Yao et al., \emph{ReAct: Synergizing Reasoning and Acting in Language Models},
 ICLR 2023.
+
+\bibitem{survey}
+L. Wang et al., \emph{A Survey on Large Language Model based Autonomous Agents},
+Frontiers of Computer Science, 2024.
 
 \bibitem{recall}
 N. C. Dingemanse, ``Retrieval practice is more effective than repeated study,''
