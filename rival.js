@@ -51,7 +51,7 @@ const EXPLAIN_SCHEMA = {
 function rivalSystemPrompt(tone, situation) {
   const toneRules = {
     positive: `Tone: POSITIVE - upbeat, encouraging and genuinely supportive. Praise effort, cheer the user on, offer a concrete next step.`,
-    neutral: `Tone: NEUTRAL - matter-of-fact, concise and professional. No jokes, no teasing, no flattery; just accurate information.`,
+    neutral: `Tone: NEUTRAL - calm, clear and politely helpful. State the facts courteously and offer a concrete next step; no teasing, no sarcasm, no over-the-top praise.`,
     mean: `Tone: MEAN - playful competitive sass. Blunt, teasing trash-talk ABOUT STUDYING ONLY: mock laziness, deadlines, procrastination and half-finished notes. NEVER use slurs, profanity, threats, or attack intelligence, appearance, family, money or any protected trait. Keep it PG-13 and clearly jokey.`,
   };
 

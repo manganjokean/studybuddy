@@ -4,7 +4,7 @@
 > quizzes, flashcards and explanations, and a **rival** that answers in positive, neutral or mean
 > tones — chosen by a rule-based policy, with every decision measured.
 
-**Live app:** https://week9project1.vercel.app
+**Live app:** https://studybuddy-public.vercel.app
 **Report (PDF):** [report/main.pdf](report/main.pdf)
 
 ---
@@ -156,9 +156,11 @@ production run identical code.
 1. Push the repository to GitHub.
 2. On [vercel.com](https://vercel.com): **Add New → Project** → import the repo
    (framework preset **Other** — `vercel.json` declares `public/` as the static output).
+   Leave **Settings → Root Directory** *empty*: if it points at `public`, Vercel skips the
+   `api/` folder and every endpoint 404s while the UI still loads.
 3. **Settings → Environment Variables** → add `GEMINI_API_KEY` (secret value, never in git).
    Optionally `GEMINI_MODEL` to override the default model.
-4. **Deploy** → the site is live at https://week9project1.vercel.app.
+4. **Deploy** → the site is live at https://studybuddy-public.vercel.app.
 5. Locally, `npm start` runs the same handlers through Express.
 
 **Known limitation:** on Vercel each `api/*.js` file is its own serverless instance, so the

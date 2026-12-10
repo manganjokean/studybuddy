@@ -88,6 +88,12 @@ const PRAISE_WORDS = [
   'so helpful',
   'nice work',
   'brilliant',
+  'thanks',
+  'thank you',
+  'you helped',
+  'appreciate',
+  'so kind',
+  'you rock',
 ];
 
 const POSITIVE_USER_WORDS = ['thanks', 'thank you', 'please', 'great', 'nice', 'good', 'love', 'happy', 'awesome'];
@@ -113,7 +119,9 @@ const REQUESTED_TONE = [
 
 const CHALLENGE_WORDS = ['challenge', 'beat you', 'prove it', 'test me', 'compete', 'versus', 'vs you', 'dare you', 'come on'];
 const QUIZ_WORDS = ['quiz', 'flashcard', 'flash card', 'explain', 'notes', 'study', 'revise', 'flash me', 'question'];
-const GREETING_WORDS = ['hi', 'hello', 'hey', 'yo ', 'sup', 'good morning', 'good evening', 'howdy'];
+/** Whole words only: plain substring matching made "this is boring" (contains
+ *  "hi") and "history" count as greetings, which skewed tone decisions. */
+const GREETING_RE = /\b(?:hi|hello|hey|yo|sup|howdy)\b|\bgood (?:morning|afternoon|evening)\b/;
 
 /** Score embedded in the message itself: "I got 9/10", "scored 92%" */
 const SCORE_RE = /(\d{1,3})\s*(?:\/\s*10|%|percent)/;
@@ -130,7 +138,7 @@ function classifySituation(text, ctx = {}) {
   if (PRAISE_WORDS.some((w) => t.includes(w))) return 'praise';
   if (CHALLENGE_WORDS.some((w) => t.includes(w))) return 'challenge';
   if (QUIZ_WORDS.some((w) => t.includes(w))) return 'quiz-request';
-  if (GREETING_WORDS.some((w) => t.includes(w))) return 'greeting';
+  if (GREETING_RE.test(t)) return 'greeting';
   return 'small-talk';
 }
 

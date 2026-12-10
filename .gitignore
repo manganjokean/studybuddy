@@ -34,3 +34,6 @@ report/*.fdb_latexmk
 
 # Vercel CLI project link (local only)
 .vercel/
+
+.vercel
+.env*

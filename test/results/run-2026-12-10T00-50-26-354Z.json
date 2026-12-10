@@ -1,6 +1,6 @@
 {
-  "runId": "2026-12-09T23-00-22-125Z",
-  "startedAt": "2026-12-09T23-00-22-125Z",
+  "runId": "2026-12-10T00-50-26-354Z",
+  "startedAt": "2026-12-10T00-50-26-354Z",
   "node": "v26.8.1",
   "model": "gemini-3.5-flash-lite",
   "total": 34,
@@ -13,7 +13,7 @@
       "name": "deterministic rule table",
       "ok": true,
       "detail": "9 rule rows verified",
-      "ms": 3
+      "ms": 4
     },
     {
       "group": "policy",
@@ -41,7 +41,7 @@
       "name": "well-formed deck passes the checklist",
       "ok": true,
       "detail": "clean",
-      "ms": 0
+      "ms": 1
     },
     {
       "group": "critique",
@@ -55,7 +55,7 @@
       "name": "malformed artefact is rejected",
       "ok": true,
       "detail": "rejected as expected",
-      "ms": 1
+      "ms": 0
     },
     {
       "group": "agent",
@@ -69,7 +69,7 @@
       "name": "tool failure is recovered inside the loop",
       "ok": true,
       "detail": "4 failed tool calls absorbed, user still got a reply",
-      "ms": 0
+      "ms": 1
     },
     {
       "group": "agent",
@@ -90,7 +90,7 @@
       "name": "model outage re-tones to positive via the recovery rule",
       "ok": true,
       "detail": "tone=positive via recovery-rule, template used",
-      "ms": 28
+      "ms": 13
     },
     {
       "group": "rival",
@@ -118,7 +118,7 @@
       "name": "failed revision is recovered (stopReason=revision_failed)",
       "ok": true,
       "detail": "critique still delivered after revision failure",
-      "ms": 2
+      "ms": 1
     },
     {
       "group": "review",
@@ -139,112 +139,112 @@
       "name": "GET /api/health reports both agents",
       "ok": true,
       "detail": "gemini-3.5-flash-lite, key=set, faults=true",
-      "ms": 5
+      "ms": 8
     },
     {
       "group": "http",
       "name": "empty coach message returns 400",
       "ok": true,
       "detail": "Please provide a message.",
-      "ms": 26
+      "ms": 49
     },
     {
       "group": "http",
       "name": "oversized coach message returns 413",
       "ok": true,
       "detail": "8001 chars rejected",
-      "ms": 12
+      "ms": 10
     },
     {
       "group": "http",
       "name": "GET on a POST route returns 405",
       "ok": true,
       "detail": "405",
-      "ms": 9
+      "ms": 15
     },
     {
       "group": "http",
       "name": "malformed JSON returns 400, not 500",
       "ok": true,
       "detail": "400",
-      "ms": 22
+      "ms": 17
     },
     {
       "group": "http",
       "name": "unknown /api route returns JSON 404",
       "ok": true,
       "detail": "404",
-      "ms": 13
+      "ms": 4
     },
     {
       "group": "http",
       "name": "empty rival message returns 400",
       "ok": true,
       "detail": "Please provide a message.",
-      "ms": 16
+      "ms": 8
     },
     {
       "group": "http",
       "name": "invalid artefact for review returns 400",
       "ok": true,
       "detail": "The quiz has no questions.",
-      "ms": 7
+      "ms": 5
     },
     {
       "group": "fault",
       "name": "coach API failure -> friendly 502, no key material",
       "ok": true,
       "detail": "The AI service is unreachable (simulated outage). Please try",
-      "ms": 7
+      "ms": 11
     },
     {
       "group": "fault",
       "name": "rival API failure -> 200 with recovery template in tone",
       "ok": true,
       "detail": "tone=positive, template returned",
-      "ms": 22
+      "ms": 21
     },
     {
       "group": "fault",
       "name": "coach loop terminates at the step limit",
       "ok": true,
       "detail": "4 steps then stopped",
-      "ms": 10
+      "ms": 8
     },
     {
       "group": "fault",
       "name": "rival loop terminates at the step limit",
       "ok": true,
       "detail": "3 handoffs -> 12 nested coach steps (budget 12), all stopped",
-      "ms": 56
+      "ms": 21
     },
     {
       "group": "metrics",
       "name": "GET /api/metrics returns an aggregated, sanitised snapshot",
       "ok": true,
-      "detail": "2 events, tones P1/N1/M0",
-      "ms": 3
+      "detail": "2 events, tones P2/N0/M0",
+      "ms": 11
     },
     {
       "group": "live",
       "name": "coach generates a valid quiz from a real model run",
       "ok": true,
-      "detail": "3 questions, stopReason=final_text, 2778ms",
-      "ms": 2797
+      "detail": "3 questions, stopReason=final_text, 3142ms",
+      "ms": 3158
     },
     {
       "group": "live",
       "name": "rival replies in tone with policy metadata",
       "ok": true,
-      "detail": "tone=neutral, situation=greeting, rule=weighted-greeting, 1025ms",
-      "ms": 1031
+      "detail": "tone=neutral, situation=greeting, rule=weighted-greeting, 730ms",
+      "ms": 736
     },
     {
       "group": "live",
       "name": "mood selector forces the rival tone (user-preference rule)",
       "ok": true,
       "detail": "sassy preference -> mean tone",
-      "ms": 879
+      "ms": 795
     }
   ]
 }
